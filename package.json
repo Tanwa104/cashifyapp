@@ -1,0 +1,20 @@
+{
+  "name": "vadodara-phone-buyback",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Vadodara-only second-hand mobile buyback & resale platform (API-first Node.js + React web, React Native ready)",
+  "workspaces": [
+    "api",
+    "web"
+  ],
+  "scripts": {
+    "dev:api": "npm --workspace=api run dev",
+    "dev:web": "npm --workspace=web run dev",
+    "build:api": "npm --workspace=api run build",
+    "build:web": "npm --workspace=web run build",
+    "test:api": "npm --workspace=api test",
+    "prisma:generate": "npm --workspace=api run prisma:generate",
+    "prisma:migrate": "npm --workspace=api run prisma:migrate",
+    "prisma:seed": "npm --workspace=api run prisma:seed"
+  }
+}

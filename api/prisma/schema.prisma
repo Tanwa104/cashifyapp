@@ -1,0 +1,278 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  customer
+  consultant
+  agent
+  admin
+}
+
+enum StaffStatus {
+  off_duty
+  on_duty
+  busy
+}
+
+enum LeadStatus {
+  waiting_for_consultant
+  in_consult
+  pickup_scheduled
+  not_interested
+  callback_pending
+  inspected
+  collected
+  paid
+  in_stock
+  sold
+}
+
+enum AssignmentMethod {
+  manual_claim
+  round_robin
+  auto_reassign
+}
+
+enum PickupStatus {
+  scheduled
+  en_route
+  inspected
+  collected
+  cancelled
+}
+
+enum InventoryStatus {
+  in_stock
+  reserved
+  sold
+}
+
+enum PayoutMethod {
+  upi
+  cash
+  bank_transfer
+}
+
+enum PayoutStatus {
+  pending
+  completed
+  failed
+}
+
+model User {
+  id           String      @id @default(uuid())
+  email        String?     @unique
+  phone        String?     @unique
+  passwordHash String?     @map("password_hash")
+  name         String
+  role         UserRole
+  staffStatus  StaffStatus @default(off_duty) @map("staff_status")
+  lastAssignedAt DateTime? @map("last_assigned_at")
+  isActive     Boolean     @default(true) @map("is_active")
+  createdAt    DateTime    @default(now()) @map("created_at")
+  updatedAt    DateTime    @updatedAt @map("updated_at")
+
+  customer         Customer?
+  refreshTokens    RefreshToken[]
+  leadAssignments  LeadAssignment[]
+  agentPickups     Pickup[]         @relation("AgentPickups")
+  inspections      Inspection[]     @relation("InspectorUser")
+  payoutsProcessed Payout[]         @relation("PayoutProcessor")
+  auditLogs        AuditLog[]
+
+  @@map("users")
+}
+
+model Customer {
+  id        String   @id @default(uuid())
+  userId    String   @unique @map("user_id")
+  phone     String   @unique
+  name      String
+  area      String?
+  pincode   String?
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  user  User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  leads Lead[]
+
+  @@map("customers")
+}
+
+model OtpToken {
+  id        String   @id @default(uuid())
+  phone     String
+  otpHash   String   @map("otp_hash")
+  attempts  Int      @default(0)
+  expiresAt DateTime @map("expires_at")
+  usedAt    DateTime? @map("used_at")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@index([phone, expiresAt])
+  @@map("otp_tokens")
+}
+
+model RefreshToken {
+  id        String    @id @default(uuid())
+  userId    String    @map("user_id")
+  tokenHash String    @unique @map("token_hash")
+  expiresAt DateTime  @map("expires_at")
+  revokedAt DateTime? @map("revoked_at")
+  createdAt DateTime  @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("refresh_tokens")
+}
+
+model Lead {
+  id              String     @id @default(uuid())
+  trackingCode    String     @unique @map("tracking_code")
+  customerId      String     @map("customer_id")
+  brand           String
+  model           String
+  storageGb       Int        @map("storage_gb")
+  ramGb           Int?       @map("ram_gb")
+  conditionGrade  String     @map("condition_grade")
+  issues          Json       @default("[]")
+  quotedPriceInr  Int        @map("quoted_price_inr")
+  finalOfferInr   Int?       @map("final_offer_inr")
+  pincode         String
+  area            String
+  addressLine     String?    @map("address_line")
+  notes           String?
+  status          LeadStatus @default(waiting_for_consultant)
+  assignedAt      DateTime?  @map("assigned_at")
+  createdAt       DateTime   @default(now()) @map("created_at")
+  updatedAt       DateTime   @updatedAt @map("updated_at")
+
+  customer      Customer        @relation(fields: [customerId], references: [id])
+  assignment    LeadAssignment?
+  pickup        Pickup?
+  inventoryItem InventoryItem?
+  payout        Payout?
+
+  @@index([status, createdAt])
+  @@index([customerId])
+  @@map("leads")
+}
+
+model LeadAssignment {
+  id           String           @id @default(uuid())
+  leadId       String           @unique @map("lead_id")
+  consultantId String           @map("consultant_id")
+  method       AssignmentMethod
+  acceptedAt   DateTime?        @map("accepted_at")
+  expiresAt    DateTime?        @map("expires_at")
+  createdAt    DateTime         @default(now()) @map("created_at")
+
+  lead       Lead @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  consultant User @relation(fields: [consultantId], references: [id])
+
+  @@index([consultantId])
+  @@map("lead_assignments")
+}
+
+model Pickup {
+  id           String       @id @default(uuid())
+  leadId       String       @unique @map("lead_id")
+  agentId      String?      @map("agent_id")
+  scheduledAt  DateTime     @map("scheduled_at")
+  slotLabel    String       @map("slot_label")
+  addressLine  String       @map("address_line")
+  area         String
+  pincode      String
+  status       PickupStatus @default(scheduled)
+  completedAt  DateTime?    @map("completed_at")
+  createdAt    DateTime     @default(now()) @map("created_at")
+  updatedAt    DateTime     @updatedAt @map("updated_at")
+
+  lead       Lead        @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  agent      User?       @relation("AgentPickups", fields: [agentId], references: [id])
+  inspection Inspection?
+
+  @@index([agentId, status])
+  @@map("pickups")
+}
+
+model Inspection {
+  id              String   @id @default(uuid())
+  pickupId        String   @unique @map("pickup_id")
+  inspectorId     String   @map("inspector_id")
+  checklist       Json
+  photos          Json     @default("[]")
+  imeiLast4       String   @map("imei_last4")
+  offeredPriceInr Int      @map("offered_price_inr")
+  customerAgreed  Boolean  @default(true) @map("customer_agreed")
+  remarks         String?
+  createdAt       DateTime @default(now()) @map("created_at")
+
+  pickup    Pickup @relation(fields: [pickupId], references: [id], onDelete: Cascade)
+  inspector User   @relation("InspectorUser", fields: [inspectorId], references: [id])
+
+  @@map("inspections")
+}
+
+model InventoryItem {
+  id             String          @id @default(uuid())
+  leadId         String          @unique @map("lead_id")
+  sku            String          @unique
+  brand          String
+  model          String
+  storageGb      Int             @map("storage_gb")
+  conditionGrade String          @map("condition_grade")
+  buyPriceInr    Int             @map("buy_price_inr")
+  sellPriceInr   Int             @map("sell_price_inr")
+  status         InventoryStatus @default(in_stock)
+  soldAt         DateTime?       @map("sold_at")
+  buyerName      String?         @map("buyer_name")
+  buyerPhone     String?         @map("buyer_phone")
+  createdAt      DateTime        @default(now()) @map("created_at")
+  updatedAt      DateTime        @updatedAt @map("updated_at")
+
+  lead Lead @relation(fields: [leadId], references: [id])
+
+  @@index([status])
+  @@map("inventory_items")
+}
+
+model Payout {
+  id            String       @id @default(uuid())
+  leadId        String       @unique @map("lead_id")
+  processedById String       @map("processed_by_id")
+  amountInr     Int          @map("amount_inr")
+  method        PayoutMethod
+  reference     String?
+  status        PayoutStatus @default(completed)
+  paidAt        DateTime     @default(now()) @map("paid_at")
+
+  lead        Lead @relation(fields: [leadId], references: [id])
+  processedBy User @relation("PayoutProcessor", fields: [processedById], references: [id])
+
+  @@map("payouts")
+}
+
+model AuditLog {
+  id         String   @id @default(uuid())
+  actorId    String?  @map("actor_id")
+  actorRole  String?  @map("actor_role")
+  action     String
+  entityType String   @map("entity_type")
+  entityId   String?  @map("entity_id")
+  metadata   Json     @default("{}")
+  ipAddress  String?  @map("ip_address")
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  actor User? @relation(fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([action, createdAt])
+  @@index([entityType, entityId])
+  @@map("audit_logs")
+}
